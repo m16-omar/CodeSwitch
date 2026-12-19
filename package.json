@@ -1,0 +1,76 @@
+{
+  "name": "codeswitch",
+  "displayName": "CodeSwitch",
+  "description": "One chat panel for GPT, Claude and Gemini. Bring your own API keys or use managed billing.",
+  "version": "0.1.0",
+  "publisher": "codeswitch",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Chat"],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "codeswitch", "title": "CodeSwitch", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "codeswitch": [
+        { "type": "webview", "id": "codeswitch.chat", "name": "Chat" }
+      ]
+    },
+    "commands": [
+      { "command": "codeswitch.openSettings", "title": "Open Settings", "category": "CodeSwitch", "icon": "$(gear)" },
+      { "command": "codeswitch.newChat", "title": "New Chat", "category": "CodeSwitch", "icon": "$(add)" },
+      { "command": "codeswitch.addSelection", "title": "Add Selection to Chat", "category": "CodeSwitch" },
+      { "command": "codeswitch.addFile", "title": "Add Current File to Chat", "category": "CodeSwitch" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "codeswitch.newChat", "when": "view == codeswitch.chat", "group": "navigation@1" },
+        { "command": "codeswitch.openSettings", "when": "view == codeswitch.chat", "group": "navigation@2" }
+      ],
+      "editor/context": [
+        { "command": "codeswitch.addSelection", "when": "editorHasSelection", "group": "z_codeswitch@1" },
+        { "command": "codeswitch.addFile", "group": "z_codeswitch@2" }
+      ]
+    },
+    "configuration": {
+      "title": "CodeSwitch",
+      "properties": {
+        "codeswitch.models.openai": {
+          "type": "string",
+          "default": "gpt-6.2-sol",
+          "scope": "application",
+          "order": 1,
+          "description": "Exact OpenAI model ID used when GPT is selected. API keys are not set here: run \"CodeSwitch: Open Settings\" from the Command Palette."
+        },
+        "codeswitch.models.anthropic": {
+          "type": "string",
+          "default": "claude-opus-5-5",
+          "scope": "application",
+          "order": 2,
+          "description": "Exact Anthropic model ID used when Claude is selected."
+        },
+        "codeswitch.models.gemini": {
+          "type": "string",
+          "default": "gemini-helium",
+          "scope": "application",
+          "order": 3,
+          "description": "Exact Google model ID used when Gemini is selected."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "1.90.0",
+    "typescript": "^5.9.0"
+  }
+}
