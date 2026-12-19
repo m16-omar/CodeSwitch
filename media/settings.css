@@ -1,0 +1,27 @@
+/* Colours come from the user's VS Code theme, so light and dark both work. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { padding: 16px 24px; color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
+main { max-width: 640px; }
+h1 { font-size: 1.6em; font-weight: 600; }
+h2 { margin: 0 0 4px; font-size: 1.15em; }
+.muted { color: var(--vscode-descriptionForeground); font-weight: 400; }
+.card { margin: 16px 0; padding: 16px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
+label { display: block; margin: 12px 0 4px; font-weight: 600; }
+.toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+/* The checkbox is drawn as an on/off switch. */
+.toggle input { position: relative; width: 34px; height: 18px; margin: 0; appearance: none; background: var(--vscode-input-background); border: 1px solid var(--vscode-descriptionForeground); border-radius: 9px; cursor: pointer; }
+.toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; background: var(--vscode-descriptionForeground); border-radius: 50%; }
+.toggle input:checked { background: var(--vscode-button-background); border-color: var(--vscode-button-background); }
+.toggle input:checked::after { left: 18px; background: var(--vscode-button-foreground); }
+input[type="text"], input[type="password"] { width: 100%; padding: 6px 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 2px; font: inherit; }
+::placeholder { color: var(--vscode-input-placeholderForeground); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+button { padding: 5px 12px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-panel-border); border-radius: 2px; font: inherit; cursor: pointer; }
+button.primary { border-color: transparent; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+button.link { border-color: transparent; padding-inline: 0; color: var(--vscode-textLink-foreground); background: none; }
+button:disabled { opacity: 0.5; cursor: default; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.result { min-height: 1.4em; margin: 10px 0 0; overflow-wrap: anywhere; }
+.result.ok { color: var(--vscode-testing-iconPassed, var(--vscode-foreground)); }
+.result.bad { color: var(--vscode-errorForeground); }
