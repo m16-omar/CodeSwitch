@@ -41,4 +41,4 @@ Chat panel (views/chatView.ts)
 - Base URLs must use `https://`, except for `localhost`. They work with or without `/v1`.
 - To change model versions, search for `codeswitch` in VS Code's normal settings.
 - Attached code and the whole conversation go to whichever AI is selected, including messages written while another AI was selected.
-- The conversation is cleared when VS Code closes.
+- The conversation is cleared when VS Code closes...
