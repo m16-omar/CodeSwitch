@@ -5,6 +5,8 @@
   const $ = (id) => document.getElementById(id);
   const input = $("input");
   let pending = false;
+  let pendingShown = false; // whether the screen currently shows a waiting reply
+  let live = null; // the element showing the reply that is still being written
 
   // Bring back a half-typed message after the sidebar was hidden.
   input.value = vscode.getState()?.draft ?? "";
@@ -66,7 +68,23 @@
     return box;
   }
 
+  /** Runs a change, then scrolls down only if the reader was already at the bottom. */
+  function keepAtBottom(change, force = false) {
+    const box = $("messages");
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const before = box.scrollTop;
+    change();
+    box.scrollTop = force || atBottom ? box.scrollHeight : before;
+  }
+
+  function renderPartial(text) {
+    if (!live || !text) return;
+    keepAtBottom(() => live.replaceChildren(renderText(text)));
+  }
+
   function render(state) {
+    const justSent = Boolean(state.pending) && !pendingShown;
+    pendingShown = Boolean(state.pending);
     pending = Boolean(state.pending);
 
     $("provider").replaceChildren(
@@ -90,7 +108,14 @@
     if (!items.length && !state.error) {
       items.push(make("p", "muted", "Pick a model and ask a question. You can switch models at any point and keep the conversation."));
     }
-    if (pending) items.push(make("p", "muted", `Waiting for ${state.pending}...`));
+    live = null;
+    if (pending) {
+      const item = make("section", "message assistant");
+      live = make("div");
+      live.append(make("p", "muted", "Thinking..."));
+      item.append(make("div", "who", state.pending.label), live);
+      items.push(item);
+    }
     if (state.error) {
       const box = make("div", "error", state.error.text);
       box.setAttribute("role", "alert");
@@ -99,8 +124,10 @@
       }
       items.push(box);
     }
-    $("messages").replaceChildren(...items);
-    $("messages").scrollTop = $("messages").scrollHeight;
+    // Always jump down for a new question, an error, or when the panel first opens.
+    const firstDraw = !$("messages").hasChildNodes();
+    keepAtBottom(() => $("messages").replaceChildren(...items), firstDraw || justSent || Boolean(state.error));
+    if (pending) renderPartial(state.pending.partial);
 
     $("attachments").replaceChildren(
       ...state.attachments.map((label, index) => {
@@ -146,6 +173,7 @@
 
   window.addEventListener("message", (event) => {
     if (event.data.type === "state") render(event.data);
+    if (event.data.type === "partial") renderPartial(event.data.text);
   });
   vscode.postMessage({ type: "ready" });
 })();

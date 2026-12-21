@@ -17,6 +17,9 @@ const SYSTEM_PROMPT =
   "You are CodeSwitch, a coding assistant inside a code editor. " +
   "Be accurate and concise. Put code in fenced code blocks with the language name.";
 
+/** How often the panel is redrawn while a reply is arriving. */
+const REDRAW_MS = 60;
+
 /** A message as shown on screen. */
 interface Entry {
   role: "user" | "assistant";
@@ -44,7 +47,7 @@ export class ChatView implements vscode.WebviewViewProvider {
   private attachments: Attachment[] = [];
   private error?: { text: string; fixInSettings: boolean };
   /** Set while waiting for a reply. */
-  private pending?: { controller: AbortController; label: string };
+  private pending?: { controller: AbortController; label: string; partial: string };
   /** A message that failed, waiting to be put back in the input box. */
   private restoreText?: string;
 
@@ -98,11 +101,18 @@ export class ChatView implements vscode.WebviewViewProvider {
       mode: this.settings.getMode(selected),
       entries: this.entries.map(({ role, text, caption }) => ({ role, text, caption })),
       attachments: this.attachments.map((a) => a.label),
-      pending: this.pending?.label,
+      pending: this.pending && { label: this.pending.label, partial: this.pending.partial },
       error: this.error,
       restoreText: this.restoreText,
     });
     this.restoreText = undefined;
+  }
+
+  /** Sends only the reply so far. Much lighter than a full refresh. */
+  private refreshPartial(): void {
+    if (this.pending && this.view?.visible) {
+      void this.view.webview.postMessage({ type: "partial", text: this.pending.partial });
+    }
   }
 
   private async onPageMessage(message: PageMessage): Promise<void> {
@@ -144,7 +154,7 @@ export class ChatView implements vscode.WebviewViewProvider {
       prompt: buildPrompt(text, sentAttachments),
       caption: sentAttachments.map((a) => a.label).join(", "),
     };
-    const request = { controller: new AbortController(), label };
+    const request = { controller: new AbortController(), label, partial: "" };
 
     this.pending = request;
     this.error = undefined;
@@ -152,13 +162,25 @@ export class ChatView implements vscode.WebviewViewProvider {
     this.entries.push(entry);
     this.refresh();
 
+    // Text can arrive many times a second, so group it into fewer redraws.
+    let redraw: NodeJS.Timeout | undefined;
+    const onText = (piece: string) => {
+      request.partial += piece;
+      redraw ??= setTimeout(() => {
+        redraw = undefined;
+        if (this.pending === request) {
+          this.refreshPartial();
+        }
+      }, REDRAW_MS);
+    };
+
     try {
       // The whole conversation is sent each time, so switching AI keeps the context.
       const messages: ChatMessage[] = [
         { role: "system", content: SYSTEM_PROMPT },
         ...this.entries.map((e) => ({ role: e.role, content: e.prompt })),
       ];
-      const reply = await routeChat(this.settings, id, messages, request.controller.signal);
+      const reply = await routeChat(this.settings, id, messages, request.controller.signal, onText);
       if (this.pending !== request) {
         return; // "New Chat" was pressed while we were waiting.
       }
@@ -167,12 +189,20 @@ export class ChatView implements vscode.WebviewViewProvider {
       if (this.pending !== request) {
         return;
       }
+      const stopped = request.controller.signal.aborted;
+      if (stopped && request.partial) {
+        // The user pressed Stop partway through: keep what has arrived.
+        const text = `${request.partial}\n\n[Stopped]`;
+        this.entries.push({ role: "assistant", text, prompt: request.partial, caption: label });
+        this.pending = undefined;
+        return this.refresh();
+      }
       // Undo the send and give the text back, so the user can fix the problem or
       // pick another AI and simply press Send again.
       this.entries = this.entries.filter((e) => e !== entry);
       this.attachments = [...sentAttachments, ...this.attachments];
       this.restoreText = text;
-      if (!request.controller.signal.aborted) {
+      if (!stopped) {
         this.error =
           error instanceof ChatError
             ? { text: error.message, fixInSettings: error.fixInSettings }
@@ -190,7 +220,7 @@ const PAGE = `
   <select id="provider" aria-label="AI model"></select>
   <button id="badge" class="badge" title="Change billing mode in settings"></button>
 </header>
-<main id="messages" aria-live="polite"></main>
+<main id="messages"></main>
 <footer>
   <div id="attachments"></div>
   <div class="attach-buttons">
