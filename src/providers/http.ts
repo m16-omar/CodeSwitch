@@ -41,11 +41,19 @@ interface PostRequest {
   signal?: AbortSignal;
 }
 
-/** Sends JSON, returns the parsed JSON reply, and throws a ChatError on failure. */
-export async function postJson<T>({ label, url, headers, body, apiKey, signal }: PostRequest): Promise<T> {
-  let status: number;
-  let ok: boolean;
-  let raw: string;
+/**
+ * Sends JSON and hands back the reply piece by piece, as the AI writes it.
+ *
+ * All three providers stream with "server-sent events": a long text response
+ * made of small "data: {...}" blocks separated by blank lines. Each block is
+ * parsed and yielded. Any failure is thrown as a ChatError.
+ */
+export async function* streamJson<T>(request: PostRequest): AsyncGenerator<T> {
+  const { label, url, headers, body, apiKey, signal } = request;
+  // Make sure the key can never appear in an on-screen error.
+  const hideKey = (text: string) => text.split(apiKey).join("[key hidden]");
+  let connected = false;
+
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -55,35 +63,77 @@ export async function postJson<T>({ label, url, headers, body, apiKey, signal }:
       redirect: "error",
       signal,
     });
-    status = response.status;
-    ok = response.ok;
-    raw = await response.text();
+    connected = true;
+
+    if (!response.ok) {
+      const raw = await response.text();
+      throw errorFromResponse(label, response.status, hideKey(readErrorDetail(parse(raw), raw)));
+    }
+    if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
+      throw new ChatError("not-found", `${label} sent back something unexpected. Check the Base URL.`);
+    }
+
+    for await (const data of readEvents(response.body)) {
+      const event = parse(data);
+      if (typeof event !== "object" || event === null) {
+        continue; // For example OpenAI's closing "[DONE]" marker.
+      }
+      if ("error" in event && event.error) {
+        // The provider can still fail after it has started answering.
+        throw new ChatError("other", `${label} stopped with an error: ${hideKey(readErrorDetail(event, data))}`);
+      }
+      yield event as T;
+    }
   } catch (error) {
-    if (signal?.aborted) {
-      throw error; // The user pressed Stop. The caller handles this quietly.
+    // Pass on our own errors, and let the caller handle the Stop button quietly.
+    if (error instanceof ChatError || signal?.aborted) {
+      throw error;
     }
     throw new ChatError(
       "network",
-      `Could not reach ${label} at ${new URL(url).origin}. Check your internet connection and Base URL.`
+      connected
+        ? `The connection to ${label} was lost before the reply finished. Try again.`
+        : `Could not reach ${label} at ${new URL(url).origin}. Check your internet connection and Base URL.`
     );
   }
+}
 
-  let data: unknown;
+/** Splits the response into events and returns the "data:" text of each one. */
+async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let data: string[] = [];
+
+  // Network chunks can end anywhere, even mid-word, so only whole lines are used.
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\r$/, "");
+      if (line.startsWith("data:")) {
+        data.push(line.slice(5).trimStart());
+      } else if (line === "" && data.length > 0) {
+        yield data.join("\n");
+        data = [];
+      }
+    }
+  }
+  // Some servers leave out the final blank line.
+  if (buffer.startsWith("data:")) {
+    data.push(buffer.slice(5).trim());
+  }
+  if (data.length > 0) {
+    yield data.join("\n");
+  }
+}
+
+function parse(text: string): unknown {
   try {
-    data = JSON.parse(raw);
+    return JSON.parse(text);
   } catch {
-    data = undefined;
+    return undefined;
   }
-
-  if (!ok) {
-    // Make sure the key can never appear in an on-screen error.
-    const detail = readErrorDetail(data, raw).split(apiKey).join("[key hidden]");
-    throw errorFromResponse(label, status, detail);
-  }
-  if (typeof data !== "object" || data === null) {
-    throw new ChatError("not-found", `${label} sent back something unexpected. Check the Base URL.`);
-  }
-  return data as T;
 }
 
 /** All three providers describe errors as { error: { message, code } }. */

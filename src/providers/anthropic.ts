@@ -1,14 +1,15 @@
 /** Talks to Anthropic (Claude) through the Messages API. */
 import { ChatError } from "./errors";
-import { buildUrl, CUT_OFF_NOTE, postJson } from "./http";
+import { buildUrl, CUT_OFF_NOTE, streamJson } from "./http";
 import type { Provider } from "./types";
 
 /** Anthropic requires an upper limit on reply length (this includes its thinking). */
-const MAX_TOKENS = 16000;
+const MAX_TOKENS = 32000;
 
-interface AnthropicReply {
-  stop_reason?: string;
-  content?: { type: string; text?: string }[];
+/** One small piece of the reply. */
+interface AnthropicEvent {
+  type: string;
+  delta?: { type?: string; text?: string; stop_reason?: string | null };
 }
 
 export const anthropic: Provider = {
@@ -25,13 +26,14 @@ export const anthropic: Provider = {
       .map((m) => m.content)
       .join("\n\n");
 
-    const reply = await postJson<AnthropicReply>({
+    const events = streamJson<AnthropicEvent>({
       label: this.label,
       url: buildUrl(baseUrl || this.defaultBaseUrl, "v1", "messages"),
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       body: {
         model: options.model || this.defaultModel,
         max_tokens: MAX_TOKENS,
+        stream: true,
         ...(system && { system }),
         messages: messages.filter((m) => m.role !== "system"),
       },
@@ -39,16 +41,24 @@ export const anthropic: Provider = {
       signal: options.signal,
     });
 
-    if (reply.stop_reason === "refusal") {
+    let text = "";
+    let stopReason: string | null | undefined;
+    for await (const event of events) {
+      // Only "text_delta" is the answer. Other kinds, such as thinking, are skipped.
+      if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
+        const piece = event.delta.text ?? "";
+        text += piece;
+        options.onText?.(piece);
+      } else if (event.type === "message_delta") {
+        stopReason = event.delta?.stop_reason ?? stopReason;
+      }
+    }
+
+    if (stopReason === "refusal") {
       throw new ChatError("other", "Claude declined to answer this request. Try rephrasing it.");
     }
 
-    // A reply is a list of blocks. Keep the text and skip others, such as thinking.
-    const text = (reply.content ?? [])
-      .filter((block) => block.type === "text")
-      .map((block) => block.text ?? "")
-      .join("");
-    const cutOff = reply.stop_reason === "max_tokens";
+    const cutOff = stopReason === "max_tokens";
     if (!text && !cutOff) {
       throw new ChatError("other", "Claude returned an empty reply. Try again or rephrase.");
     }

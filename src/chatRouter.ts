@@ -14,12 +14,13 @@ export async function routeChat(
   settings: SettingsStore,
   id: ProviderId,
   messages: ChatMessage[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onText?: (piece: string) => void
 ): Promise<string> {
   const model = settings.getModel(id);
 
   if (settings.getMode(id) === "managed") {
-    return callManagedAPI(model, messages, signal);
+    return callManagedAPI(model, messages, signal, onText);
   }
 
   const provider = providers[id];
@@ -27,5 +28,5 @@ export async function routeChat(
   if (!apiKey) {
     throw missingKeyError(provider.label);
   }
-  return provider.sendChat(messages, apiKey, settings.getBaseUrl(id), { model, signal });
+  return provider.sendChat(messages, apiKey, settings.getBaseUrl(id), { model, signal, onText });
 }

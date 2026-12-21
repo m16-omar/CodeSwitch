@@ -1,9 +1,10 @@
-/** Talks to Google (Gemini) through the generateContent API. */
+/** Talks to Google (Gemini) through the streamGenerateContent API. */
 import { ChatError } from "./errors";
-import { buildUrl, CUT_OFF_NOTE, postJson } from "./http";
+import { buildUrl, CUT_OFF_NOTE, streamJson } from "./http";
 import type { Provider } from "./types";
 
-interface GeminiReply {
+/** One small piece of the reply. */
+interface GeminiEvent {
   candidates?: {
     finishReason?: string;
     content?: { parts?: { text?: string; thought?: boolean }[] };
@@ -22,9 +23,9 @@ export const gemini: Provider = {
     const model = encodeURIComponent(options.model || this.defaultModel);
     const system = messages.filter((m) => m.role === "system").map((m) => ({ text: m.content }));
 
-    const reply = await postJson<GeminiReply>({
+    const events = streamJson<GeminiEvent>({
       label: this.label,
-      url: buildUrl(baseUrl || this.defaultBaseUrl, "v1beta", `models/${model}:generateContent`),
+      url: buildUrl(baseUrl || this.defaultBaseUrl, "v1beta", `models/${model}:streamGenerateContent?alt=sse`),
       // The key goes in a header, not in the URL, because URLs often end up in logs.
       headers: { "x-goog-api-key": apiKey },
       body: {
@@ -41,15 +42,24 @@ export const gemini: Provider = {
       signal: options.signal,
     });
 
-    const candidate = reply.candidates?.[0];
-    const text = (candidate?.content?.parts ?? [])
-      .filter((part) => !part.thought)
-      .map((part) => part.text ?? "")
-      .join("");
-    const cutOff = candidate?.finishReason === "MAX_TOKENS";
+    let text = "";
+    let finishReason: string | undefined;
+    for await (const event of events) {
+      const candidate = event.candidates?.[0];
+      const piece = (candidate?.content?.parts ?? [])
+        .filter((part) => !part.thought)
+        .map((part) => part.text ?? "")
+        .join("");
+      if (piece) {
+        text += piece;
+        options.onText?.(piece);
+      }
+      finishReason = event.promptFeedback?.blockReason ?? candidate?.finishReason ?? finishReason;
+    }
+
+    const cutOff = finishReason === "MAX_TOKENS";
     if (!text && !cutOff) {
-      const reason = reply.promptFeedback?.blockReason ?? candidate?.finishReason;
-      const why = reason && reason !== "STOP" ? ` (reason: ${reason})` : "";
+      const why = finishReason && finishReason !== "STOP" ? ` (reason: ${finishReason})` : "";
       throw new ChatError("other", `Gemini returned no answer${why}. Try again or rephrase.`);
     }
     return cutOff ? text + CUT_OFF_NOTE : text;

@@ -18,6 +18,8 @@ export interface SendOptions {
   model?: string;
   /** Lets the caller cancel a request (the Stop button). */
   signal?: AbortSignal;
+  /** Called with each new piece of text while the AI is still writing. */
+  onText?: (piece: string) => void;
 }
 
 export interface Provider {
@@ -29,7 +31,10 @@ export interface Provider {
   /** Where requests go when the user leaves the Base URL empty. */
   defaultBaseUrl: string;
   defaultModel: string;
-  /** Sends the conversation and returns the AI's reply as text. */
+  /**
+   * Sends the conversation and returns the AI's complete reply.
+   * Pass options.onText to also receive the reply piece by piece.
+   */
   sendChat(
     messages: ChatMessage[],
     apiKey: string,

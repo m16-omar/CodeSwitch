@@ -1,12 +1,13 @@
 /** Talks to OpenAI (GPT) through the Chat Completions API. */
 import { ChatError } from "./errors";
-import { buildUrl, CUT_OFF_NOTE, postJson } from "./http";
+import { buildUrl, CUT_OFF_NOTE, streamJson } from "./http";
 import type { Provider } from "./types";
 
-interface OpenAIReply {
+/** One small piece of the reply. */
+interface OpenAIEvent {
   choices?: {
-    finish_reason?: string;
-    message?: { content?: string | null; refusal?: string | null };
+    finish_reason?: string | null;
+    delta?: { content?: string | null; refusal?: string | null };
   }[];
 }
 
@@ -18,21 +19,32 @@ export const openai: Provider = {
   defaultModel: "gpt-6.2-sol",
 
   async sendChat(messages, apiKey, baseUrl, options = {}) {
-    const reply = await postJson<OpenAIReply>({
+    const events = streamJson<OpenAIEvent>({
       label: this.label,
       url: buildUrl(baseUrl || this.defaultBaseUrl, "v1", "chat/completions"),
       headers: { Authorization: `Bearer ${apiKey}` },
       // OpenAI accepts our message format exactly as it is.
-      body: { model: options.model || this.defaultModel, messages },
+      body: { model: options.model || this.defaultModel, messages, stream: true },
       apiKey,
       signal: options.signal,
     });
 
-    const choice = reply.choices?.[0];
-    const text = choice?.message?.content || choice?.message?.refusal;
-    if (!text) {
+    let text = "";
+    let finishReason: string | null | undefined;
+    for await (const event of events) {
+      const choice = event.choices?.[0];
+      const piece = choice?.delta?.content || choice?.delta?.refusal;
+      if (piece) {
+        text += piece;
+        options.onText?.(piece);
+      }
+      finishReason = choice?.finish_reason ?? finishReason;
+    }
+
+    const cutOff = finishReason === "length";
+    if (!text && !cutOff) {
       throw new ChatError("other", "GPT returned an empty reply. Try again or rephrase.");
     }
-    return choice?.finish_reason === "length" ? text + CUT_OFF_NOTE : text;
+    return cutOff ? text + CUT_OFF_NOTE : text;
   },
 };
