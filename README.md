@@ -33,7 +33,7 @@ Chat panel (views/chatView.ts)
 | `src/editorContext.ts` | Reads the open file or selected code. |
 | `src/providers/` | One file per AI, all with the same `sendChat(messages, apiKey, baseUrl)`. |
 | `src/views/` | The chat panel and the settings page. |
-| `media/` | What those two screens look like and how they respond to clicks. |
+| `media/` | What those two screens look like and how they respond to clicks. | 
 
 ## Good to know
 
