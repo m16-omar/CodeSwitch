@@ -1,6 +1,6 @@
 # CodeSwitch
 
-A VS Code extension that lets you chat with GPT, Claude and Gemini from one sidebar panel, using your own API keys.
+A VS Code extension that lets you chat with GPT, Claude and Gemini from one sidebar panel, using your own API keys.     
 
 ## Run it
 
